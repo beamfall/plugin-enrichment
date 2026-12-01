@@ -143,12 +143,16 @@ func compactEmbeddingInput(text string, maxBytes int) (string, error) {
 	text = strings.Join(strings.Fields(text), " ")
 	if maxBytes > 0 && len(text) > maxBytes {
 		cut := 0
-		for i, r := range text {
-			next := i + utf8.RuneLen(r)
+		for i := 0; i < len(text); {
+			// DecodeRuneInString reports width 1 for an invalid byte;
+			// utf8.RuneLen(RuneError) would report 3 and over-count it.
+			_, size := utf8.DecodeRuneInString(text[i:])
+			next := i + size
 			if next > maxBytes {
 				break
 			}
 			cut = next
+			i = next
 		}
 		text = strings.TrimSpace(text[:cut])
 	}
