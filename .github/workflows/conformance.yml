@@ -30,10 +30,10 @@ permissions: {}
 
 jobs:
   fast-conformance:
-    permissions:
-      contents: read
     name: fast conformance
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout plugin
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -78,9 +78,9 @@ jobs:
           version: v2.15.0
 
   race:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    runs-on: ubuntu-latest
     steps:
       - name: Checkout plugin
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -107,11 +107,11 @@ jobs:
           test "$RACE_RESULT" = success
 
   fuzz:
-    permissions:
-      contents: read
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Checkout plugin
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
