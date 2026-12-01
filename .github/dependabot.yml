@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Keeps the 40-hex action pins in .github/workflows current via reviewed PRs.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
