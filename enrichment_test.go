@@ -108,6 +108,15 @@ func TestEmbedQueryCompactEdgeCases(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			// An invalid byte decodes as RuneError with width 1, but
+			// utf8.RuneLen(RuneError) is 3: the cut must follow the bytes
+			// actually consumed, never splitting the euro sign after it.
+			name:  "invalid byte before multi-byte rune is not over-counted",
+			input: "a\xff\u20ac",
+			max:   4,
+			want:  "a\xff",
+		},
+		{
 			name:  "exact-boundary case",
 			input: exactBoundary,
 			max:   MaxQueryInputBytes,
