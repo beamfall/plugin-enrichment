@@ -357,6 +357,21 @@ func TestPixelFingerprintBatchHonorsCancellation(t *testing.T) {
 	}
 }
 
+func TestPixelFingerprintBatchReportsCancellationDuringItsLastItem(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := NewImageProvider(true)
+	results, err := provider.PixelFingerprintBatch(ctx, []BatchItem{{
+		Key: "last", Reader: &cancelAfterFirstRead{cancel: cancel},
+	}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("batch error = %v, want context.Canceled", err)
+	}
+	if len(results) != 1 || !errors.Is(results[0].Err, context.Canceled) {
+		t.Fatalf("batch results = %+v, want one canceled item", results)
+	}
+}
+
 func TestPixelFingerprintBatchRejectsOversizedCallBeforeIO(t *testing.T) {
 	p := NewImageProvider(true)
 	reader := &countingReader{Reader: bytes.NewReader(pngBytes(t, solidImage(1, 1, color.White)))}
@@ -449,6 +464,35 @@ func TestPixelFingerprintCancellationCheckpoint(t *testing.T) {
 	}
 	if img.calls > pixelCancellationInterval {
 		t.Fatalf("cancellation observed after %d pixels, limit %d", img.calls, pixelCancellationInterval)
+	}
+}
+
+func TestPixelFingerprintReportsCancellationDuringFinalPixel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	img := &cancelOnFirstPixel{
+		Image:  image.NewGray(image.Rect(0, 0, 1, 1)),
+		cancel: cancel,
+	}
+	vec, err := PixelFingerprintContext(ctx, img)
+	if !errors.Is(err, context.Canceled) || vec != nil {
+		t.Fatalf("fingerprint returned %d dimensions and %v, want context.Canceled", len(vec), err)
+	}
+}
+
+func BenchmarkPixelFingerprintReaderTallPNG(b *testing.B) {
+	img := image.NewGray(image.Rect(0, 0, 1, 8192))
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		b.Fatal(err)
+	}
+	p := NewImageProvider(true)
+	ctx := context.Background()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := p.PixelFingerprintReader(ctx, bytes.NewReader(data.Bytes())); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

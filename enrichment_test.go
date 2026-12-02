@@ -72,6 +72,15 @@ func TestLexicalFingerprintEmptyIsZero(t *testing.T) {
 	}
 }
 
+func BenchmarkLexicalFingerprintTranscript(b *testing.B) {
+	text := strings.Repeat("A chapter with 23 words — café, Ελληνικά, 中文.\n", 250)
+	b.SetBytes(int64(len(text)))
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = LexicalFingerprint(text)
+	}
+}
+
 func TestEmbedQueryCompactEdgeCases(t *testing.T) {
 	longPrefix := strings.Repeat("a", MaxQueryInputBytes-1)
 	exactBoundary := strings.Repeat("é", MaxQueryInputBytes/len("é"))
@@ -816,16 +825,17 @@ func TestPNGDecodeHelpers(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := readPNGFilterByte(ctx, bytes.NewReader([]byte{0})); !errors.Is(err, context.Canceled) {
+	var filterByte [1]byte
+	if _, err := readPNGFilterByte(ctx, bytes.NewReader([]byte{0}), &filterByte); !errors.Is(err, context.Canceled) {
 		t.Fatalf("pre-cancelled filter read = %v", err)
 	}
-	if _, err := readPNGFilterByte(context.Background(), bytes.NewReader(nil)); !errors.Is(err, io.EOF) {
+	if _, err := readPNGFilterByte(context.Background(), bytes.NewReader(nil), &filterByte); !errors.Is(err, io.EOF) {
 		t.Fatalf("empty filter read = %v", err)
 	}
 	cancelReader := &cancelAfterFirstRead{cancel: func() {}}
 	cancelCtx, cancelAfterRead := context.WithCancel(context.Background())
 	cancelReader.cancel = cancelAfterRead
-	if _, err := readPNGFilterByte(cancelCtx, cancelReader); !errors.Is(err, context.Canceled) {
+	if _, err := readPNGFilterByte(cancelCtx, cancelReader, &filterByte); !errors.Is(err, context.Canceled) {
 		t.Fatalf("post-read cancellation = %v", err)
 	}
 

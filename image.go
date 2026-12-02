@@ -185,7 +185,7 @@ func (p *ImageProvider) PixelFingerprintBatch(ctx context.Context, items []Batch
 		vec, err := p.PixelFingerprintReader(ctx, item.Reader)
 		results = append(results, BatchResult{Key: item.Key, Vec: vec, Err: err})
 	}
-	return results, nil
+	return results, ctx.Err()
 }
 
 var pngSignature = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
@@ -225,10 +225,11 @@ func pixelFingerprintPNG(ctx context.Context, data []byte) ([]float32, error) {
 	filterBytes := (bitsPerPixel + 7) / 8
 	current := make([]byte, rowBytes)
 	previous := make([]byte, rowBytes)
+	var filterByte [1]byte
 	var red, green, blue, count [gridSide * gridSide]uint64
 
 	for y := 0; y < spec.height; y++ {
-		filter, err := readPNGFilterByte(ctx, zr)
+		filter, err := readPNGFilterByte(ctx, zr, &filterByte)
 		if err != nil {
 			return nil, fmt.Errorf("read PNG row %d filter: %w", y, err)
 		}
@@ -259,8 +260,7 @@ func pixelFingerprintPNG(ctx context.Context, data []byte) ([]float32, error) {
 		}
 		current, previous = previous, current
 	}
-	var trailing [1]byte
-	if n, err := zr.Read(trailing[:]); n != 0 || (err != nil && !errors.Is(err, io.EOF)) {
+	if n, err := zr.Read(filterByte[:]); n != 0 || (err != nil && !errors.Is(err, io.EOF)) {
 		if err == nil {
 			err = errors.New("unexpected decompressed data after final row")
 		}
@@ -272,6 +272,9 @@ func pixelFingerprintPNG(ctx context.Context, data []byte) ([]float32, error) {
 	}
 	if hasTrailing {
 		return nil, errors.New("unused compressed data after PNG zlib stream")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	vec := make([]float32, Dims)
@@ -574,11 +577,10 @@ func pngChannels(colorType byte, bitDepth int) (int, bool) {
 	}
 }
 
-func readPNGFilterByte(ctx context.Context, r io.Reader) (byte, error) {
+func readPNGFilterByte(ctx context.Context, r io.Reader, filter *[1]byte) (byte, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	var filter [1]byte
 	if _, err := io.ReadFull(r, filter[:]); err != nil {
 		return 0, err
 	}
@@ -764,6 +766,9 @@ func PixelFingerprintContext(ctx context.Context, img image.Image) ([]float32, e
 			_, _ = h.Write([]byte{byte(cx), byte(cy), lum, r, g, b})
 			vec[h.Sum32()%uint32(Dims)]++
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	l2Normalize(vec)
 	return vec, nil
