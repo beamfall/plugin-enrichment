@@ -141,26 +141,49 @@ func (p *Provider) EmbedQuery(ctx context.Context, query string) ([]float32, err
 // compactEmbeddingInput trims and collapses whitespace, caps the result at a
 // rune boundary, and rejects input with no lexical token.
 func compactEmbeddingInput(text string, maxBytes int) (string, error) {
-	text = strings.Join(strings.Fields(text), " ")
 	if maxBytes > 0 && len(text) > maxBytes {
-		cut := 0
-		for i := 0; i < len(text); {
-			// DecodeRuneInString reports width 1 for an invalid byte;
-			// utf8.RuneLen(RuneError) would report 3 and over-count it.
-			_, size := utf8.DecodeRuneInString(text[i:])
-			next := i + size
-			if next > maxBytes {
-				break
-			}
-			cut = next
-			i = next
-		}
-		text = strings.TrimSpace(text[:cut])
+		text = compactInputPrefix(text, maxBytes)
+	} else {
+		text = strings.Join(strings.Fields(text), " ")
 	}
 	for range tokenize(text) {
 		return text, nil
 	}
 	return "", ErrEmptyInput
+}
+
+// compactInputPrefix stops once the compacted output has no room for the next
+// rune. It never builds a field list or normalizes the discarded suffix.
+func compactInputPrefix(text string, maxBytes int) string {
+	var prefix strings.Builder
+	prefix.Grow(maxBytes)
+	pendingSpace := false
+	for at := 0; at < len(text) && prefix.Len() < maxBytes; {
+		r, width := utf8.DecodeRuneInString(text[at:])
+		rawRune := text[at : at+width]
+		at += width
+		remaining := maxBytes - prefix.Len()
+		if unicode.IsSpace(r) {
+			pendingSpace = prefix.Len() != 0
+			if pendingSpace && remaining == 1 {
+				break
+			}
+			continue
+		}
+		if pendingSpace {
+			remaining--
+		}
+		if width > remaining {
+			break
+		}
+		if pendingSpace {
+			prefix.WriteByte(' ')
+			pendingSpace = false
+		}
+		// Preserve invalid bytes, for which DecodeRuneInString reports width 1.
+		prefix.WriteString(rawRune)
+	}
+	return prefix.String()
 }
 
 // LexicalFingerprint returns a deterministic, L2-normalized hashed-token
