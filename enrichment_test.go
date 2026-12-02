@@ -81,6 +81,18 @@ func BenchmarkLexicalFingerprintTranscript(b *testing.B) {
 	}
 }
 
+func BenchmarkEmbedQueryLargeInput(b *testing.B) {
+	query := strings.Repeat("Scene \t café 23 — 中文.\n", 1<<14)
+	provider := New(true)
+	ctx := context.Background()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := provider.EmbedQuery(ctx, query); !errors.Is(err, ErrSemanticProviderUnavailable) {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestEmbedQueryCompactEdgeCases(t *testing.T) {
 	longPrefix := strings.Repeat("a", MaxQueryInputBytes-1)
 	exactBoundary := strings.Repeat("é", MaxQueryInputBytes/len("é"))
@@ -130,6 +142,24 @@ func TestEmbedQueryCompactEdgeCases(t *testing.T) {
 			input: exactBoundary,
 			max:   MaxQueryInputBytes,
 			want:  exactBoundary,
+		},
+		{
+			name:  "unicode spaces and a rune do not fit together",
+			input: " \u2003a\u2003\tß tail",
+			max:   3,
+			want:  "a",
+		},
+		{
+			name:  "one field longer than the limit",
+			input: strings.Repeat("A", MaxQueryInputBytes*100),
+			max:   MaxQueryInputBytes,
+			want:  strings.Repeat("A", MaxQueryInputBytes),
+		},
+		{
+			name:    "a token after the limit is excluded",
+			input:   strings.Repeat(".", MaxQueryInputBytes) + " real token",
+			max:     MaxQueryInputBytes,
+			wantErr: true,
 		},
 	}
 
