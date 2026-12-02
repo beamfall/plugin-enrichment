@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"iter"
 	"math"
 	"strings"
 	"unicode"
@@ -156,10 +157,10 @@ func compactEmbeddingInput(text string, maxBytes int) (string, error) {
 		}
 		text = strings.TrimSpace(text[:cut])
 	}
-	if len(tokenize(text)) == 0 {
-		return "", ErrEmptyInput
+	for range tokenize(text) {
+		return text, nil
 	}
-	return text, nil
+	return "", ErrEmptyInput
 }
 
 // LexicalFingerprint returns a deterministic, L2-normalized hashed-token
@@ -168,7 +169,7 @@ func compactEmbeddingInput(text string, maxBytes int) (string, error) {
 func LexicalFingerprint(text string) []float32 {
 	vec := make([]float32, Dims)
 	h := fnv.New32a()
-	for _, tok := range tokenize(text) {
+	for tok := range tokenize(text) {
 		h.Reset()
 		_, _ = h.Write([]byte(tok))
 		vec[h.Sum32()%uint32(Dims)]++
@@ -177,8 +178,8 @@ func LexicalFingerprint(text string) []float32 {
 	return vec
 }
 
-func tokenize(text string) []string {
-	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+func tokenize(text string) iter.Seq[string] {
+	return strings.FieldsFuncSeq(strings.ToLower(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 }
