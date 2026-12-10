@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Reviewed SHA update automation: actions stay pinned to 40-hex commits and
+  # each bump arrives as a pull request whose diff names the new commit and tag.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
