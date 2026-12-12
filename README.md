@@ -10,7 +10,7 @@ network and no third-party dependencies.
 
 The fingerprints are hashes. They are not AI embeddings, and the plugin never reports itself as a
 semantic search provider; it refuses every request that would store a hash where a semantic vector
-belongs. It is free and open source under [AGPL-3.0](LICENSE).
+belongs. It is free and open source under [AGPL-3.0-only](LICENSE).
 
 ## Features
 

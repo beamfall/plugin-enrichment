@@ -1,3 +1,4 @@
+<!-- Pending Beamfall operator review before publication (CORE-0811) -->
 # Beamfall Contributor License Agreement
 
 This Contributor License Agreement ("Agreement") governs contributions to Beamfall AGPL repositories, including Beamfall Core, plugin-sdk, and plugin-* repositories. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution gate.

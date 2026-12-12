@@ -45,7 +45,7 @@ run `corvint affected --base <origin/main sha>`. **Verify:** `script/gate.sh`.
 
 ## Contributing and license
 
-- Licensed under the GNU AGPL v3 (`LICENSE`). Preserve license headers and third-party notices.
+- Licensed under the GNU AGPL v3 only, AGPL-3.0-only (`LICENSE`). Preserve license headers and third-party notices.
 - External contributions need an accepted Beamfall Contributor License Agreement first: see
   `CONTRIBUTING.md` and `CLA.md`. Report vulnerabilities as described in `SECURITY.md`, not in
   public issues.
