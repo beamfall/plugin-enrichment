@@ -21,9 +21,10 @@ Use normal repo-local CLI and shell tools.
 ## Build and test
 
 - `go test ./...` — provider unit tests.
-- `script/gate.sh` — full local gate: gofmt, vet, golangci-lint, test-depth contracts, exact
-  per-package coverage, race, bounded image decoder fuzz. Requires `golangci-lint` and `python3`
-  on `PATH`.
+- `script/gate.sh` — default local gate includes gofmt, vet, golangci-lint, test-depth contracts, exact
+  per-package coverage.
+  Requires `golangci-lint` and `python3` on `PATH`.
+- Run `script/gate.sh race` and `script/gate.sh fuzz` (bounded image decoder fuzzing) separately.
 - `.github/workflows/conformance.yml` runs the same checks in CI, plus `assert-no-external-deps`
   and staticcheck. Keep the local gate and the workflow in step.
 - Per-package coverage floors live in `testing/coverage-floor.json`; raise them with new tests, do
@@ -40,7 +41,7 @@ Use normal repo-local CLI and shell tools.
 
 ## Corvint context
 
-Before editing, read `corvint context "<task>"` or `corvint impact <path>...`; before choosing tests,
+Before editing, read `corvint context --path <path>` or `corvint impact <path>...`; before choosing tests,
 run `corvint affected --base <origin/main sha>`. **Verify:** `script/gate.sh`.
 
 ## Contributing and license
