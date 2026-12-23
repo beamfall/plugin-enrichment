@@ -2,6 +2,7 @@ package enrichment
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -613,4 +614,343 @@ func (i *cancelOnFirstPixel) At(x, y int) color.Color {
 		i.cancel()
 	}
 	return i.Image.At(x, y)
+}
+
+func TestPixelFingerprintReaderMatchesDecodedImage(t *testing.T) {
+	p := NewImageProvider(true)
+	dims := [][2]int{
+		{1, 1},
+		{7, 13},
+		{17, 23},
+		{37, 29},
+	}
+
+	// Stdlib png.Encode cases covering CT 0 (8, 16), CT 2 (8, 16), CT 3 (1, 2, 4, 8), CT 6 (8, 16).
+	for _, d := range dims {
+		w, h := d[0], d[1]
+		cases := []struct {
+			name string
+			img  image.Image
+		}{
+			{name: "gray8", img: patternGray8(w, h)},
+			{name: "gray16", img: patternGray16(w, h)},
+			{name: "rgb8_opaque", img: patternRGBA8(w, h, true)},
+			{name: "rgba8_alpha", img: patternNRGBA8(w, h)},
+			{name: "rgb16_opaque", img: patternRGBA16(w, h, true)},
+			{name: "rgba16_alpha", img: patternNRGBA16(w, h)},
+			{name: "paletted_1bit", img: patternPaletted(w, h, 2, false)},
+			{name: "paletted_2bit", img: patternPaletted(w, h, 4, false)},
+			{name: "paletted_4bit", img: patternPaletted(w, h, 16, true)},
+			{name: "paletted_8bit", img: patternPaletted(w, h, 256, true)},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name+"_"+dimLabel(w, h), func(t *testing.T) {
+				data := pngBytes(t, tc.img)
+				assertReaderMatchesDecode(t, p, data)
+			})
+		}
+	}
+
+	// Raw PNG cases for color types/bit depths that stdlib png.Encode does not emit:
+	// CT 0 (1, 2, 4-bit, and 8-bit with tRNS), CT 2 (8-bit with tRNS), CT 4 (8, 16-bit).
+	rawCases := []struct {
+		name      string
+		w, h      int
+		colorType byte
+		bitDepth  int
+		trns      []byte
+		rawRows   func(w, h int) [][]byte
+	}{
+		{
+			name: "gray1", w: 19, h: 11, colorType: 0, bitDepth: 1,
+			rawRows: func(w, h int) [][]byte { return packSubByteRows(w, h, 1, func(x, y int) byte { return byte((x + y) & 1) }) },
+		},
+		{
+			name: "gray2", w: 17, h: 13, colorType: 0, bitDepth: 2,
+			rawRows: func(w, h int) [][]byte { return packSubByteRows(w, h, 2, func(x, y int) byte { return byte((x*3 + y) & 3) }) },
+		},
+		{
+			name: "gray4", w: 23, h: 17, colorType: 0, bitDepth: 4,
+			rawRows: func(w, h int) [][]byte { return packSubByteRows(w, h, 4, func(x, y int) byte { return byte((x*5 + y*3) & 15) }) },
+		},
+		{
+			name: "gray8_trns", w: 19, h: 13, colorType: 0, bitDepth: 8, trns: []byte{0x00, 0x2a},
+			rawRows: func(w, h int) [][]byte {
+				rows := make([][]byte, h)
+				for y := range h {
+					row := make([]byte, w)
+					for x := range w {
+						if (x+y)%5 == 0 {
+							row[x] = 0x2a
+						} else {
+							row[x] = byte((x*17 + y*31) & 0xff)
+						}
+					}
+					rows[y] = row
+				}
+				return rows
+			},
+		},
+		{
+			name: "rgb8_trns", w: 17, h: 19, colorType: 2, bitDepth: 8, trns: []byte{0x00, 0x10, 0x00, 0x20, 0x00, 0x30},
+			rawRows: func(w, h int) [][]byte {
+				rows := make([][]byte, h)
+				for y := range h {
+					row := make([]byte, w*3)
+					for x := range w {
+						if (x+y)%4 == 0 {
+							row[x*3], row[x*3+1], row[x*3+2] = 0x10, 0x20, 0x30
+						} else {
+							row[x*3] = byte((x*13 + y*7) & 0xff)
+							row[x*3+1] = byte((x*29 + y*11) & 0xff)
+							row[x*3+2] = byte((x*43 + y*19) & 0xff)
+						}
+					}
+					rows[y] = row
+				}
+				return rows
+			},
+		},
+		{
+			name: "gray_alpha8", w: 21, h: 15, colorType: 4, bitDepth: 8,
+			rawRows: func(w, h int) [][]byte {
+				rows := make([][]byte, h)
+				for y := range h {
+					row := make([]byte, w*2)
+					for x := range w {
+						row[x*2] = byte((x*19 + y*23) & 0xff)
+						row[x*2+1] = byte((x*37 + y*41) & 0xff)
+					}
+					rows[y] = row
+				}
+				return rows
+			},
+		},
+		{
+			name: "gray_alpha16", w: 19, h: 17, colorType: 4, bitDepth: 16,
+			rawRows: func(w, h int) [][]byte {
+				rows := make([][]byte, h)
+				for y := range h {
+					row := make([]byte, w*4)
+					for x := range w {
+						g := uint16((x*257 + y*521) & 0xffff)
+						a := uint16((x*1009 + y*313) & 0xffff)
+						binary.BigEndian.PutUint16(row[x*4:x*4+2], g)
+						binary.BigEndian.PutUint16(row[x*4+2:x*4+4], a)
+					}
+					rows[y] = row
+				}
+				return rows
+			},
+		},
+	}
+	for _, tc := range rawCases {
+		t.Run(tc.name+"_"+dimLabel(tc.w, tc.h), func(t *testing.T) {
+			data := buildRawPNG(t, tc.w, tc.h, tc.colorType, tc.bitDepth, tc.trns, tc.rawRows(tc.w, tc.h))
+			assertReaderMatchesDecode(t, p, data)
+		})
+	}
+}
+
+func assertReaderMatchesDecode(t *testing.T, p *ImageProvider, data []byte) {
+	t.Helper()
+	got, err := p.PixelFingerprintReader(context.Background(), bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("PixelFingerprintReader: %v", err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("png.Decode: %v", err)
+	}
+	want := PixelFingerprint(decoded)
+	if len(got) != len(want) {
+		t.Fatalf("len(got) = %d, len(want) = %d", len(got), len(want))
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Fatalf("fingerprint mismatch at index %d: reader=%v decode=%v", i, got[i], want[i])
+		}
+	}
+}
+
+func dimLabel(w, h int) string {
+	return string([]byte{
+		byte('0' + w/10), byte('0' + w%10), 'x',
+		byte('0' + h/10), byte('0' + h%10),
+	})
+}
+
+func patternGray8(w, h int) *image.Gray {
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetGray(x, y, color.Gray{Y: uint8((x*23 + y*41) & 0xff)})
+		}
+	}
+	return img
+}
+
+func patternGray16(w, h int) *image.Gray16 {
+	img := image.NewGray16(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetGray16(x, y, color.Gray16{Y: uint16((x*1031 + y*2053) & 0xffff)})
+		}
+	}
+	return img
+}
+
+func patternRGBA8(w, h int, opaque bool) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			a := uint8(255)
+			if !opaque {
+				a = uint8((x*17 + y*29) & 0xff)
+			}
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8((x*13 + y*7) & 0xff),
+				G: uint8((x*31 + y*19) & 0xff),
+				B: uint8((x*47 + y*53) & 0xff),
+				A: a,
+			})
+		}
+	}
+	return img
+}
+
+func patternNRGBA8(w, h int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetNRGBA(x, y, color.NRGBA{
+				R: uint8((x*13 + y*7) & 0xff),
+				G: uint8((x*31 + y*19) & 0xff),
+				B: uint8((x*47 + y*53) & 0xff),
+				A: uint8((x*17 + y*29 + 1) & 0xff),
+			})
+		}
+	}
+	return img
+}
+
+func patternRGBA16(w, h int, opaque bool) *image.RGBA64 {
+	img := image.NewRGBA64(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			a := uint16(0xffff)
+			if !opaque {
+				a = uint16((x*701 + y*907) & 0xffff)
+			}
+			img.SetRGBA64(x, y, color.RGBA64{
+				R: uint16((x*503 + y*307) & 0xffff),
+				G: uint16((x*809 + y*401) & 0xffff),
+				B: uint16((x*1009 + y*601) & 0xffff),
+				A: a,
+			})
+		}
+	}
+	return img
+}
+
+func patternNRGBA16(w, h int) *image.NRGBA64 {
+	img := image.NewNRGBA64(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetNRGBA64(x, y, color.NRGBA64{
+				R: uint16((x*503 + y*307) & 0xffff),
+				G: uint16((x*809 + y*401) & 0xffff),
+				B: uint16((x*1009 + y*601) & 0xffff),
+				A: uint16((x*701 + y*907 + 1) & 0xffff),
+			})
+		}
+	}
+	return img
+}
+
+func patternPaletted(w, h, n int, withAlpha bool) *image.Paletted {
+	pal := make(color.Palette, n)
+	for i := range n {
+		a := uint8(255)
+		if withAlpha && i%3 == 0 {
+			a = uint8((i * 37) & 0xff)
+		}
+		pal[i] = color.NRGBA{
+			R: uint8((i * 73) & 0xff),
+			G: uint8((i * 151) & 0xff),
+			B: uint8((i * 211) & 0xff),
+			A: a,
+		}
+	}
+	img := image.NewPaletted(image.Rect(0, 0, w, h), pal)
+	for y := range h {
+		for x := range w {
+			img.SetColorIndex(x, y, uint8((x*7+y*13)%n))
+		}
+	}
+	return img
+}
+
+func packSubByteRows(w, h, bitDepth int, sample func(x, y int) byte) [][]byte {
+	rowBytes := (w*bitDepth + 7) / 8
+	rows := make([][]byte, h)
+	mask := byte((1 << bitDepth) - 1)
+	for y := range h {
+		row := make([]byte, rowBytes)
+		for x := range w {
+			bitOffset := x * bitDepth
+			shift := 8 - bitDepth - bitOffset%8
+			row[bitOffset/8] |= (sample(x, y) & mask) << shift
+		}
+		rows[y] = row
+	}
+	return rows
+}
+
+func buildRawPNG(t *testing.T, w, h int, colorType byte, bitDepth int, trns []byte, rows [][]byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	buf.Write(pngSignature)
+
+	var ihdr [13]byte
+	binary.BigEndian.PutUint32(ihdr[0:4], uint32(w))
+	binary.BigEndian.PutUint32(ihdr[4:8], uint32(h))
+	ihdr[8] = byte(bitDepth)
+	ihdr[9] = colorType
+	writePNGChunk(&buf, "IHDR", ihdr[:])
+
+	if len(trns) > 0 {
+		writePNGChunk(&buf, "tRNS", trns)
+	}
+
+	var idat bytes.Buffer
+	zw := zlib.NewWriter(&idat)
+	for _, row := range rows {
+		if _, err := zw.Write([]byte{0}); err != nil {
+			t.Fatalf("zlib write filter: %v", err)
+		}
+		if _, err := zw.Write(row); err != nil {
+			t.Fatalf("zlib write row: %v", err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zlib close: %v", err)
+	}
+	writePNGChunk(&buf, "IDAT", idat.Bytes())
+	writePNGChunk(&buf, "IEND", nil)
+	return buf.Bytes()
+}
+
+func writePNGChunk(buf *bytes.Buffer, chunkType string, data []byte) {
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(data)))
+	buf.Write(lenBuf[:])
+	buf.WriteString(chunkType)
+	buf.Write(data)
+	crc := crc32.NewIEEE()
+	_, _ = crc.Write([]byte(chunkType))
+	_, _ = crc.Write(data)
+	var crcBuf [4]byte
+	binary.BigEndian.PutUint32(crcBuf[:], crc.Sum32())
+	buf.Write(crcBuf[:])
 }
