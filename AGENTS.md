@@ -39,10 +39,22 @@ Use normal repo-local CLI and shell tools.
 - Format with `gofmt`; the lint rule set is `.golangci.yml`, shared verbatim across Beamfall plugin
   repos — do not fork it per plugin.
 
+## Preview first
+
+For routine edits, implement the request, run the smallest useful check and put the result
+on an isolated preview or test device. Give the owner the link or build and a short test
+step immediately. Iterate there. Fix small in-scope bugs directly without a separate ticket,
+review, PR, preflight or full gate per edit. Track unresolved work in the existing queue.
+Use fresh or isolated data and read-only source media. Check security, authentication,
+destructive operations, migrations and contracts before exercising them.
+Batch accepted changes for integration. Use scoped checks where permitted and reserve
+required full gates for the combined head, high-risk changes and releases. A preview
+never supplies a merge receipt. Existing spec, signing and release rules still apply.
+
 ## Corvint context
 
 Before editing, read `corvint context --path <path>` or `corvint impact <path>...`; before choosing tests,
-run `corvint affected --base <origin/main sha>`. **Verify:** `script/gate.sh`.
+run `corvint affected --base <origin/main sha>`. **Integration verification:** `script/gate.sh`.
 
 ## Contributing and license
 
