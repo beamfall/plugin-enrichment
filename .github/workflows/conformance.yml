@@ -60,7 +60,7 @@ jobs:
           fail=0
           if [ -f go.sum ]; then echo "go.sum must not exist (the plugin is dependency-free)"; fail=1; fi
           if grep -qE '^require' go.mod; then echo "go.mod must not have a require block"; fail=1; fi
-          if grep -v '^module ' go.mod | grep -q 'github.com/beamfall'; then echo "go.mod must not reference other github.com/beamfall modules"; fail=1; fi
+          if grep -v '^module ' go.mod | grep 'github.com/beamfall' >/dev/null; then echo "go.mod must not reference other github.com/beamfall modules"; fail=1; fi
           exit "$fail"
       - name: vet
         run: go vet ./...
@@ -73,7 +73,7 @@ jobs:
         run: script/gate.sh contracts
       - name: tests and exact per-package coverage
         run: script/gate.sh coverage
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.15.0
 
