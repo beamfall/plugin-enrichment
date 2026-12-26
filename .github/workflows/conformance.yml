@@ -60,7 +60,7 @@ jobs:
           fail=0
           if [ -f go.sum ]; then echo "go.sum must not exist (the plugin is dependency-free)"; fail=1; fi
           if grep -qE '^require' go.mod; then echo "go.mod must not have a require block"; fail=1; fi
-          if grep -v '^module ' go.mod | grep -q 'github.com/beamfall'; then echo "go.mod must not reference other github.com/beamfall modules"; fail=1; fi
+          if grep -v '^module ' go.mod | grep 'github.com/beamfall' >/dev/null; then echo "go.mod must not reference other github.com/beamfall modules"; fail=1; fi
           exit "$fail"
       - name: vet
         run: go vet ./...
